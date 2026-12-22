@@ -16,6 +16,20 @@ WEEKLY_LOCKED_WORD = "追踪"
 WEEKLY_UNLOCKED_WORDS = ("传送", "前往")
 
 
+def weekly_targets(labels, sources, available, names):
+    targets = []
+    for label in labels:
+        dungeon = sources.get(label)
+        if not dungeon:
+            return []
+        matches = [item for item in available if names.get(item, {}).get("zh_CN") == dungeon]
+        if len(matches) != 1:
+            return []
+        if matches[0] not in targets:
+            targets.append(matches[0])
+    return targets
+
+
 def weekly_entry_is_locked(text) -> bool:
     """右下角读到「追踪」才算未解锁；读到传送/前往、或什么都没读出来都按已解锁处理。
 
@@ -135,9 +149,23 @@ class WeeklyMixin:
         from src.tasks.AnomalyPilgrimage import AnomalyPilgrimage
         from src.utils.game_templates import WEEKLYBOSS_ITEM
 
-        targets = list(WEEKLYBOSS_ITEM.list_names())
+        import json
+        from pathlib import Path
+        from src.utils.game_templates import get_path_relative_to_exe
+
+        try:
+            path = get_path_relative_to_exe("assets", "game", "weeklyboss_item", "boss_names.json")
+            names = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+            targets = weekly_targets(
+                getattr(self, "_cg_last_action_labels", None) or (),
+                getattr(self, "_cg_row_dungeon", {}),
+                list(WEEKLYBOSS_ITEM.list_names()), names,
+            )
+        except (OSError, ValueError, AttributeError, TypeError) as error:
+            self._cg_note("warning", f"周本来源映射失败: {error}")
+            targets = []
         if not targets:
-            self._cg_note("warning", "没有可用的周本素材, 本次跳过周本")
+            self._cg_note("warning", "无法唯一确定培养材料对应的周本, 本次跳过周本")
             self._cg_weekly_unconfirmed = 0
             return 0, False
 
